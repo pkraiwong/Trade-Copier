@@ -1,0 +1,768 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Copy Trader</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg:       #0e0e0e;
+    --panel:    #161616;
+    --border:   #2a2a2a;
+    --text:     #e8e8e8;
+    --muted:    #666;
+    --green:    #22c55e;
+    --green-dim:#166534;
+    --red:      #ef4444;
+    --red-dim:  #7f1d1d;
+    --amber:    #f59e0b;
+    --blue:     #3b82f6;
+    --purple:   #a855f7;
+    --trim-c:   #f59e0b;
+    --close-c:  #6b7280;
+  }
+
+  html, body { height: 100%; background: var(--bg); color: var(--text); font-family: 'Consolas', 'Menlo', monospace; font-size: 14px; }
+
+  /* ── layout ── */
+  .root { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+
+  header {
+    display: flex; align-items: center; gap: 16px;
+    padding: 8px 16px; background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  header .logo { font-size: 15px; font-weight: 700; letter-spacing: 1px; color: var(--text); }
+  header .sym  { font-size: 18px; font-weight: 700; color: var(--amber); }
+  header .price{ font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  header .dot  { width: 8px; height: 8px; border-radius: 50%; background: var(--green); box-shadow: 0 0 6px var(--green); }
+  header .dot.off { background: var(--red); box-shadow: 0 0 6px var(--red); }
+  header .status{ font-size: 12px; color: var(--muted); }
+  header .spacer{ flex: 1; }
+  header .clock { font-size: 12px; color: var(--muted); min-width: 130px; text-align: right; }
+
+  /* ── controls bar ── */
+  .controls {
+    display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+    padding: 10px 16px; background: var(--panel);
+    border-bottom: 1px solid var(--border); flex-shrink: 0;
+  }
+  .ctrl-group { display: flex; align-items: center; gap: 6px; }
+  .ctrl-label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; }
+  .num-btn {
+    width: 28px; height: 28px; border: 1px solid var(--border);
+    background: #1f1f1f; color: var(--text); border-radius: 4px;
+    cursor: pointer; font-size: 16px; display: flex; align-items: center; justify-content: center;
+    transition: background 0.1s;
+  }
+  .num-btn:hover { background: #2a2a2a; }
+  .base-display {
+    min-width: 40px; text-align: center; font-size: 20px; font-weight: 700;
+    color: var(--text); padding: 0 4px;
+  }
+  .trim-btn {
+    padding: 4px 10px; border-radius: 4px; border: 1px solid var(--border);
+    background: #1f1f1f; color: var(--muted); cursor: pointer; font-size: 12px;
+    transition: all 0.1s;
+  }
+  .trim-btn.active { background: var(--amber); color: #000; border-color: var(--amber); font-weight: 700; }
+  .trim-btn:hover:not(.active) { border-color: var(--amber); color: var(--amber); }
+
+  .custom-trim-wrap { display: flex; align-items: center; gap: 4px; }
+  .custom-trim {
+    width: 52px; background: #1f1f1f; border: 1px solid var(--border);
+    color: var(--text); border-radius: 4px; padding: 3px 6px; font-size: 12px; text-align: center;
+  }
+  .custom-trim:focus { outline: none; border-color: var(--amber); }
+
+  .fast-toggle {
+    display: flex; align-items: center; gap: 6px; cursor: pointer;
+    padding: 4px 10px; border-radius: 4px; border: 1px solid var(--border);
+    background: #1f1f1f; transition: all 0.15s; user-select: none;
+  }
+  .fast-toggle.on { background: #1a1a1a; border-color: var(--purple); }
+  .fast-toggle .bolt { font-size: 14px; }
+  .fast-toggle .ft-label { font-size: 12px; color: var(--muted); }
+  .fast-toggle.on .ft-label { color: var(--purple); }
+
+  /* ── action buttons ── */
+  .actions {
+    display: grid; grid-template-columns: 1fr 1fr 1fr 1fr; gap: 8px;
+    padding: 10px 16px; flex-shrink: 0;
+  }
+  .act-btn {
+    height: 64px; border-radius: 6px; border: none; cursor: pointer;
+    font-size: 18px; font-weight: 700; letter-spacing: 1px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 2px; transition: transform 0.06s, filter 0.06s;
+    position: relative; overflow: hidden;
+  }
+  .act-btn:active { transform: scale(0.96); }
+  .act-btn .key  { font-size: 10px; font-weight: 400; opacity: 0.6; letter-spacing: 0.5px; }
+  .act-btn .preview { font-size: 11px; font-weight: 400; opacity: 0.75; }
+
+  .btn-buy  { background: var(--green);   color: #000; }
+  .btn-sell { background: var(--red);     color: #fff; }
+  .btn-trim { background: var(--amber);   color: #000; }
+  .btn-close{ background: #374151;        color: var(--text); border: 1px solid var(--border); }
+
+  .act-btn:hover { filter: brightness(1.12); }
+  .act-btn.flash { animation: flash 0.25s ease; }
+  @keyframes flash { 0%{filter:brightness(2)} 100%{filter:brightness(1)} }
+
+  .btn-close-wrap { position: relative; }
+  .close-confirm {
+    position: absolute; inset: 0; background: var(--red); color: #fff;
+    display: none; align-items: center; justify-content: center;
+    flex-direction: column; gap: 2px; border-radius: 6px; cursor: pointer;
+    font-weight: 700;
+  }
+  .close-confirm.visible { display: flex; animation: flash 0.1s; }
+
+  /* ── order preview bar ── */
+  .preview-bar {
+    padding: 4px 16px; background: #111; border-bottom: 1px solid var(--border);
+    font-size: 12px; color: var(--muted); min-height: 24px; flex-shrink: 0;
+  }
+  .preview-bar span { color: var(--text); font-weight: 600; }
+
+  /* ── main body ── */
+  .body { display: flex; flex: 1; overflow: hidden; gap: 0; }
+
+  /* ── accounts panel ── */
+  .accounts-panel {
+    width: 340px; min-width: 260px; display: flex; flex-direction: column;
+    border-right: 1px solid var(--border); flex-shrink: 0;
+  }
+  .panel-header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 8px 12px; background: var(--panel); border-bottom: 1px solid var(--border);
+    font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; color: var(--muted);
+  }
+  .refresh-btn {
+    padding: 2px 8px; border-radius: 3px; border: 1px solid var(--border);
+    background: transparent; color: var(--muted); cursor: pointer; font-size: 11px;
+    transition: all 0.1s;
+  }
+  .refresh-btn:hover { color: var(--text); border-color: var(--text); }
+
+  .accounts-list { overflow-y: auto; flex: 1; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+
+  .acct-card {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 6px;
+    padding: 10px 12px; transition: border-color 0.15s;
+  }
+  .acct-card.disabled { opacity: 0.4; }
+  .acct-card.has-pos  { border-color: #2a3a2a; }
+  .acct-card.has-pos.short { border-color: #3a2a2a; }
+
+  .acct-top { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+  .acct-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); flex-shrink: 0; }
+  .acct-dot.off { background: var(--muted); }
+  .acct-name { font-weight: 600; font-size: 13px; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .acct-bal  { font-size: 11px; color: var(--muted); }
+
+  /* multiplier row */
+  .mult-row { display: flex; align-items: center; gap: 5px; margin-bottom: 8px; }
+  .mult-label { font-size: 10px; color: var(--muted); text-transform: uppercase; width: 24px; }
+  .mult-btn {
+    width: 34px; height: 24px; border-radius: 4px; border: 1px solid var(--border);
+    background: #1f1f1f; color: var(--muted); cursor: pointer; font-size: 12px;
+    transition: all 0.1s;
+  }
+  .mult-btn.active { background: var(--blue); color: #fff; border-color: var(--blue); font-weight: 700; }
+  .mult-btn:hover:not(.active) { border-color: var(--blue); color: var(--blue); }
+  .mult-custom {
+    width: 44px; background: #1f1f1f; border: 1px solid var(--border);
+    color: var(--text); border-radius: 4px; padding: 2px 4px; font-size: 11px; text-align: center;
+  }
+  .mult-custom:focus { outline: none; border-color: var(--blue); }
+
+  /* toggle enable */
+  .enable-toggle {
+    margin-left: auto; display: flex; align-items: center; gap: 4px;
+    cursor: pointer; user-select: none; font-size: 11px; color: var(--muted);
+  }
+  .toggle-track {
+    width: 30px; height: 16px; border-radius: 8px; background: #333;
+    position: relative; transition: background 0.15s;
+  }
+  .toggle-track.on { background: var(--green-dim); }
+  .toggle-thumb {
+    position: absolute; top: 2px; left: 2px; width: 12px; height: 12px;
+    border-radius: 50%; background: var(--muted); transition: left 0.15s, background 0.15s;
+  }
+  .toggle-track.on .toggle-thumb { left: 16px; background: var(--green); }
+
+  /* position display */
+  .pos-row {
+    display: flex; align-items: center; justify-content: space-between;
+    padding-top: 6px; border-top: 1px solid var(--border); min-height: 22px;
+  }
+  .pos-badge {
+    font-size: 12px; font-weight: 700; padding: 2px 7px; border-radius: 3px;
+    letter-spacing: 0.5px;
+  }
+  .pos-badge.long  { background: var(--green-dim); color: var(--green); }
+  .pos-badge.short { background: var(--red-dim);   color: var(--red); }
+  .pos-badge.flat  { background: #1f1f1f; color: var(--muted); font-weight: 400; }
+  .pos-detail { font-size: 11px; color: var(--muted); }
+  .pos-pnl { font-size: 12px; font-weight: 700; }
+  .pos-pnl.pos { color: var(--green); }
+  .pos-pnl.neg { color: var(--red); }
+
+  /* ── log panel ── */
+  .log-panel { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+  .log-header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 8px 12px; background: var(--panel); border-bottom: 1px solid var(--border);
+    font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; color: var(--muted);
+  }
+  .log-clear {
+    padding: 2px 8px; border-radius: 3px; border: 1px solid var(--border);
+    background: transparent; color: var(--muted); cursor: pointer; font-size: 11px;
+    transition: all 0.1s;
+  }
+  .log-clear:hover { color: var(--red); border-color: var(--red); }
+
+  .log-body { flex: 1; overflow-y: auto; padding: 8px 12px; font-size: 12px; line-height: 1.8; }
+  .log-body:empty::before { content: 'No orders yet.'; color: var(--muted); }
+
+  .log-line { color: var(--muted); white-space: pre; }
+  .log-line.buy  { color: var(--green); }
+  .log-line.sell { color: var(--red); }
+  .log-line.trim { color: var(--amber); }
+  .log-line.close { color: #9ca3af; }
+  .log-line.fail  { color: var(--red); opacity: 0.6; }
+
+  /* ── toast ── */
+  .toast {
+    position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
+    background: #1f1f1f; border: 1px solid var(--border); border-radius: 6px;
+    padding: 8px 20px; font-size: 13px; pointer-events: none;
+    opacity: 0; transition: opacity 0.2s; z-index: 999;
+  }
+  .toast.show { opacity: 1; }
+  .toast.ok   { border-color: var(--green); color: var(--green); }
+  .toast.err  { border-color: var(--red);   color: var(--red); }
+  .toast.warn { border-color: var(--amber); color: var(--amber); }
+
+  /* ── scrollbar ── */
+  ::-webkit-scrollbar { width: 5px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: #333; border-radius: 3px; }
+</style>
+</head>
+<body>
+<div class="root">
+
+  <!-- ── header ── -->
+  <header>
+    <div class="logo">COPY TRADER</div>
+    <div class="sym" id="hSym">MNQ</div>
+    <div class="price" id="hPrice">–</div>
+    <div class="dot off" id="hDot"></div>
+    <div class="status" id="hStatus">connecting…</div>
+    <div class="spacer"></div>
+    <div class="clock" id="hClock"></div>
+  </header>
+
+  <!-- ── controls ── -->
+  <div class="controls">
+    <!-- base contracts -->
+    <div class="ctrl-group">
+      <span class="ctrl-label">Base</span>
+      <button class="num-btn" id="baseMinus">−</button>
+      <div class="base-display" id="baseDisplay">2</div>
+      <button class="num-btn" id="basePlus">+</button>
+    </div>
+
+    <!-- trim presets -->
+    <div class="ctrl-group">
+      <span class="ctrl-label">Trim</span>
+      <button class="trim-btn active" data-pct="25">25%</button>
+      <button class="trim-btn active" data-pct="50">50%</button>
+      <button class="trim-btn" data-pct="75">75%</button>
+      <div class="custom-trim-wrap">
+        <input class="custom-trim" id="trimCustom" type="number" min="1" max="100" placeholder="%" title="Custom trim %">
+        <span style="font-size:11px;color:var(--muted)">%</span>
+      </div>
+    </div>
+
+    <!-- fast mode -->
+    <div class="fast-toggle" id="fastToggle" title="Fast mode: skip confirmation on BUY/SELL/CLOSE">
+      <span class="bolt">⚡</span>
+      <span class="ft-label" id="ftLabel">FAST OFF</span>
+    </div>
+  </div>
+
+  <!-- ── action buttons ── -->
+  <div class="actions">
+    <button class="act-btn btn-buy"  id="btnBuy">
+      BUY
+      <span class="key">[ B ]</span>
+      <span class="preview" id="pvBuy"></span>
+    </button>
+    <button class="act-btn btn-sell" id="btnSell">
+      SELL
+      <span class="key">[ S ]</span>
+      <span class="preview" id="pvSell"></span>
+    </button>
+    <button class="act-btn btn-trim" id="btnTrim">
+      TRIM
+      <span class="key">[ T ]</span>
+      <span class="preview" id="pvTrim"></span>
+    </button>
+    <div class="btn-close-wrap">
+      <button class="act-btn btn-close" id="btnClose">
+        CLOSE ALL
+        <span class="key">[ X ]</span>
+      </button>
+      <div class="close-confirm" id="closeConfirm">
+        ⚠ CONFIRM CLOSE
+        <span style="font-size:10px;opacity:0.8">press X again</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── order preview bar ── -->
+  <div class="preview-bar" id="previewBar">Ready</div>
+
+  <!-- ── body ── -->
+  <div class="body">
+
+    <!-- accounts -->
+    <div class="accounts-panel">
+      <div class="panel-header">
+        Accounts
+        <button class="refresh-btn" id="refreshBtn">↻ Refresh</button>
+      </div>
+      <div class="accounts-list" id="acctList">
+        <div style="color:var(--muted);padding:16px;text-align:center">Connecting…</div>
+      </div>
+    </div>
+
+    <!-- log -->
+    <div class="log-panel">
+      <div class="log-header">
+        Order Log
+        <button class="log-clear" id="logClear">Clear</button>
+      </div>
+      <div class="log-body" id="logBody"></div>
+    </div>
+
+  </div><!-- /body -->
+</div><!-- /root -->
+
+<div class="toast" id="toast"></div>
+
+<script>
+'use strict';
+
+// ── state ────────────────────────────────────────────────────────────────────
+let S = {
+  phase: 'connecting', symbol: 'MNQ', base_contracts: 2,
+  trim_pct: 50, fast_mode: false, last_price: 0,
+  accounts: [], logs: [],
+};
+let activeTrimPct = 50;
+let closeArmed    = false;
+let closeTimer    = null;
+let seenLogs      = 0;
+let TICK_SIZE     = 0.25;   // MNQ default
+let TICK_USD      = 0.50;   // MNQ default
+
+// ── API ───────────────────────────────────────────────────────────────────────
+async function api(path, body = null) {
+  const opts = body !== null
+    ? { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) }
+    : { method: 'GET' };
+  const r = await fetch(path, opts);
+  return r.json();
+}
+
+// ── render ────────────────────────────────────────────────────────────────────
+function fmtPrice(p) {
+  if (!p) return '–';
+  return parseFloat(p).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+}
+
+function calcPnl(pos, currentPrice) {
+  if (!pos || !pos.qty || !pos.avg_price || !currentPrice) return null;
+  const ticks = (currentPrice - pos.avg_price) / TICK_SIZE;
+  const raw   = (pos.direction === 'long' ? ticks : -ticks) * TICK_USD * pos.qty;
+  return raw;
+}
+
+function renderHeader() {
+  document.getElementById('hSym').textContent   = S.symbol;
+  const priceEl = document.getElementById('hPrice');
+  const dot      = document.getElementById('hDot');
+  const statusEl = document.getElementById('hStatus');
+  priceEl.textContent = S.last_price ? fmtPrice(S.last_price) : '–';
+  if (S.phase === 'ready') {
+    dot.className = 'dot';
+    statusEl.textContent = S.price_ts ? `bar ${S.price_ts}` : 'live';
+  } else if (S.phase === 'error') {
+    dot.className = 'dot off';
+    statusEl.textContent = 'ERROR: ' + (S.error || '');
+  } else {
+    dot.className = 'dot off';
+    statusEl.textContent = S.phase;
+  }
+}
+
+function renderControls() {
+  document.getElementById('baseDisplay').textContent = S.base_contracts;
+  // trim buttons
+  document.querySelectorAll('.trim-btn').forEach(btn => {
+    btn.classList.toggle('active', parseInt(btn.dataset.pct) === activeTrimPct);
+  });
+  const fastEl = document.getElementById('fastToggle');
+  const ftLbl  = document.getElementById('ftLabel');
+  fastEl.classList.toggle('on', S.fast_mode);
+  ftLbl.textContent = S.fast_mode ? 'FAST ON' : 'FAST OFF';
+}
+
+function renderAccounts() {
+  const list = document.getElementById('acctList');
+  if (!S.accounts || !S.accounts.length) {
+    list.innerHTML = '<div style="color:var(--muted);padding:16px;text-align:center">No accounts</div>';
+    return;
+  }
+  list.innerHTML = S.accounts.map(a => {
+    const pos      = a.position;
+    const hasPosL  = pos && pos.direction === 'long';
+    const hasPosS  = pos && pos.direction === 'short';
+    const cardCls  = [
+      'acct-card',
+      !a.enabled ? 'disabled' : '',
+      hasPosL ? 'has-pos' : '',
+      hasPosS ? 'has-pos short' : '',
+    ].filter(Boolean).join(' ');
+
+    const pnl     = calcPnl(pos, S.last_price);
+    const pnlStr  = pnl !== null
+      ? `<span class="pos-pnl ${pnl >= 0 ? 'pos' : 'neg'}">${pnl >= 0 ? '+' : ''}$${pnl.toFixed(0)}</span>`
+      : '';
+    const posHtml = pos
+      ? `<span class="pos-badge ${pos.direction}">${pos.direction.toUpperCase()} ${pos.qty}</span>
+         <span class="pos-detail">@${fmtPrice(pos.avg_price)}</span>
+         ${pnlStr}`
+      : `<span class="pos-badge flat">FLAT</span>`;
+
+    const multBtns = [1,2,3,4,5].map(m =>
+      `<button class="mult-btn ${a.multiplier == m ? 'active' : ''}" data-id="${a.id}" data-mult="${m}">${m}x</button>`
+    ).join('');
+
+    return `
+    <div class="${cardCls}" data-id="${a.id}">
+      <div class="acct-top">
+        <div class="acct-dot ${a.enabled ? '' : 'off'}"></div>
+        <div class="acct-name" title="${a.id}">${a.name}</div>
+        <div class="acct-bal">$${Math.round(a.balance).toLocaleString()}</div>
+        <label class="enable-toggle" title="Enable/disable this account">
+          <div class="toggle-track ${a.enabled ? 'on' : ''}">
+            <div class="toggle-thumb"></div>
+          </div>
+        </label>
+      </div>
+      <div class="mult-row">
+        <span class="mult-label">×</span>
+        ${multBtns}
+        <input class="mult-custom" type="number" min="0.1" max="50" step="0.1"
+               value="${a.multiplier}" data-id="${a.id}" title="Custom multiplier" style="width:50px">
+      </div>
+      <div class="pos-row">${posHtml}</div>
+    </div>`;
+  }).join('');
+
+  // bind multiplier buttons
+  list.querySelectorAll('.mult-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const id   = btn.dataset.id;
+      const mult = parseFloat(btn.dataset.mult);
+      setMultiplier(id, mult);
+    });
+  });
+
+  // bind custom multiplier inputs
+  list.querySelectorAll('.mult-custom').forEach(inp => {
+    inp.addEventListener('change', () => {
+      const id   = inp.dataset.id;
+      const mult = Math.max(0.1, parseFloat(inp.value) || 1);
+      setMultiplier(id, mult);
+    });
+  });
+
+  // bind enable toggles
+  list.querySelectorAll('.enable-toggle').forEach((lbl, i) => {
+    const acct = S.accounts[i];
+    lbl.addEventListener('click', () => {
+      setEnabled(acct.id, !acct.enabled);
+    });
+  });
+}
+
+function renderPreview() {
+  const accts = S.accounts.filter(a => a.enabled);
+  if (!accts.length) {
+    document.getElementById('previewBar').innerHTML = 'No accounts enabled';
+    return;
+  }
+  const base = S.base_contracts;
+  const buyLines  = accts.map(a => `${a.name}→${Math.max(1,Math.round(base*a.multiplier))}`).join('  ');
+  const totalBuy  = accts.reduce((s,a) => s + Math.max(1,Math.round(base*a.multiplier)), 0);
+  document.getElementById('previewBar').innerHTML =
+    `BUY/SELL: <span>${buyLines}</span> &nbsp;|&nbsp; total <span>${totalBuy} contracts</span>`;
+
+  // button previews
+  document.getElementById('pvBuy').textContent  = `${totalBuy} total`;
+  document.getElementById('pvSell').textContent = `${totalBuy} total`;
+
+  // trim preview
+  const withPos = accts.filter(a => a.position && a.position.qty);
+  if (withPos.length) {
+    const trimTotal = withPos.reduce((s,a) => s + Math.ceil(a.position.qty * activeTrimPct / 100), 0);
+    document.getElementById('pvTrim').textContent = `${trimTotal} total`;
+  } else {
+    document.getElementById('pvTrim').textContent = 'no pos';
+  }
+}
+
+function renderLogs() {
+  const logs  = S.logs || [];
+  if (logs.length === seenLogs) return;
+  const body  = document.getElementById('logBody');
+  const fresh = logs.slice(seenLogs);
+  seenLogs    = logs.length;
+  fresh.forEach(line => {
+    const div = document.createElement('div');
+    div.className = 'log-line';
+    const l = line.toLowerCase();
+    if (l.includes('buy'))   div.classList.add('buy');
+    else if (l.includes('sell') || l.includes('short')) div.classList.add('sell');
+    else if (l.includes('trim')) div.classList.add('trim');
+    else if (l.includes('close')) div.classList.add('close');
+    else if (l.includes('fail')) div.classList.add('fail');
+    div.textContent = line;
+    body.appendChild(div);
+  });
+  body.scrollTop = body.scrollHeight;
+}
+
+function render() {
+  renderHeader();
+  renderControls();
+  renderAccounts();
+  renderPreview();
+  renderLogs();
+}
+
+// ── clock ─────────────────────────────────────────────────────────────────────
+function tickClock() {
+  const now = new Date();
+  const et  = new Date(now.toLocaleString('en-US', {timeZone:'America/New_York'}));
+  const fmt = h => String(h).padStart(2,'0');
+  document.getElementById('hClock').textContent =
+    `ET ${fmt(et.getHours())}:${fmt(et.getMinutes())}:${fmt(et.getSeconds())}`;
+}
+setInterval(tickClock, 1000); tickClock();
+
+// ── toast ─────────────────────────────────────────────────────────────────────
+let toastTimer;
+function toast(msg, type='ok') {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.className   = `toast show ${type}`;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.className = 'toast', 2000);
+}
+
+// ── poll ──────────────────────────────────────────────────────────────────────
+async function poll() {
+  try {
+    const data = await api('/api/status');
+    S = data;
+    render();
+  } catch(e) {
+    document.getElementById('hStatus').textContent = 'connection error';
+  }
+}
+setInterval(poll, 2000);
+poll();
+
+// ── actions ───────────────────────────────────────────────────────────────────
+function flashBtn(id) {
+  const el = document.getElementById(id);
+  el.classList.remove('flash');
+  void el.offsetWidth;   // reflow
+  el.classList.add('flash');
+}
+
+async function execBuy() {
+  if (!S.fast_mode) {
+    if (!confirm(`BUY on ${S.accounts.filter(a=>a.enabled).length} account(s)?`)) return;
+  }
+  flashBtn('btnBuy');
+  const res = await api('/api/buy', {base: S.base_contracts});
+  const ok  = (res.results || []).filter(r => r.ok).length;
+  const fail= (res.results || []).filter(r => !r.ok && !r.skip).length;
+  toast(`BUY sent: ${ok} ok${fail ? `, ${fail} failed` : ''}`, fail ? 'warn' : 'ok');
+  poll();
+}
+
+async function execSell() {
+  if (!S.fast_mode) {
+    if (!confirm(`SELL on ${S.accounts.filter(a=>a.enabled).length} account(s)?`)) return;
+  }
+  flashBtn('btnSell');
+  const res = await api('/api/sell', {base: S.base_contracts});
+  const ok  = (res.results || []).filter(r => r.ok).length;
+  const fail= (res.results || []).filter(r => !r.ok && !r.skip).length;
+  toast(`SELL sent: ${ok} ok${fail ? `, ${fail} failed` : ''}`, fail ? 'warn' : 'err');
+  poll();
+}
+
+async function execTrim() {
+  flashBtn('btnTrim');
+  const res = await api('/api/trim', {trim_pct: activeTrimPct});
+  const ok  = (res.results || []).filter(r => r.ok && !r.skip).length;
+  toast(`TRIM ${activeTrimPct}%: ${ok} position(s) trimmed`, 'ok');
+  poll();
+}
+
+async function execClose() {
+  if (S.fast_mode) {
+    flashBtn('btnClose');
+    const res = await api('/api/close');
+    const ok  = (res.results || []).filter(r => r.ok && !r.skip).length;
+    toast(`CLOSE: ${ok} position(s) closed`, 'ok');
+    poll();
+    return;
+  }
+  // two-tap confirm
+  const confirm_el = document.getElementById('closeConfirm');
+  if (!closeArmed) {
+    closeArmed = true;
+    confirm_el.classList.add('visible');
+    clearTimeout(closeTimer);
+    closeTimer = setTimeout(() => { closeArmed = false; confirm_el.classList.remove('visible'); }, 3000);
+  } else {
+    closeArmed = false;
+    clearTimeout(closeTimer);
+    confirm_el.classList.remove('visible');
+    flashBtn('btnClose');
+    const res = await api('/api/close');
+    const ok  = (res.results || []).filter(r => r.ok && !r.skip).length;
+    toast(`CLOSE: ${ok} position(s) closed`, 'ok');
+    poll();
+  }
+}
+
+// ── multiplier / config ───────────────────────────────────────────────────────
+async function setMultiplier(accountId, mult) {
+  const acct = S.accounts.find(a => a.id === accountId);
+  await api('/api/update-account', {account_id: accountId, multiplier: mult, enabled: acct?.enabled ?? true});
+  S.accounts = S.accounts.map(a => a.id === accountId ? {...a, multiplier: mult} : a);
+  renderAccounts();
+  renderPreview();
+}
+
+async function setEnabled(accountId, enabled) {
+  const acct = S.accounts.find(a => a.id === accountId);
+  await api('/api/update-account', {account_id: accountId, multiplier: acct?.multiplier ?? 1, enabled});
+  S.accounts = S.accounts.map(a => a.id === accountId ? {...a, enabled} : a);
+  renderAccounts();
+  renderPreview();
+}
+
+async function setBase(n) {
+  n = Math.max(1, Math.min(50, n));
+  S.base_contracts = n;
+  await api('/api/update-config', {base_contracts: n});
+  renderControls();
+  renderPreview();
+}
+
+async function setTrimPct(pct) {
+  activeTrimPct = pct;
+  S.trim_pct    = pct;
+  await api('/api/update-config', {trim_pct: pct});
+  renderControls();
+  renderPreview();
+}
+
+async function toggleFast() {
+  S.fast_mode = !S.fast_mode;
+  await api('/api/update-config', {fast_mode: S.fast_mode});
+  renderControls();
+  toast(S.fast_mode ? '⚡ Fast mode ON – no confirmation' : 'Fast mode OFF', 'ok');
+}
+
+// ── button bindings ──────────────────────────────────────────────────────────
+document.getElementById('btnBuy').addEventListener('click',   execBuy);
+document.getElementById('btnSell').addEventListener('click',  execSell);
+document.getElementById('btnTrim').addEventListener('click',  execTrim);
+document.getElementById('btnClose').addEventListener('click', execClose);
+document.getElementById('closeConfirm').addEventListener('click', execClose);
+
+document.getElementById('baseMinus').addEventListener('click', () => setBase(S.base_contracts - 1));
+document.getElementById('basePlus').addEventListener('click',  () => setBase(S.base_contracts + 1));
+
+document.querySelectorAll('.trim-btn').forEach(btn => {
+  btn.addEventListener('click', () => setTrimPct(parseInt(btn.dataset.pct)));
+});
+
+document.getElementById('trimCustom').addEventListener('change', e => {
+  const v = parseInt(e.target.value);
+  if (v >= 1 && v <= 100) setTrimPct(v);
+});
+
+document.getElementById('fastToggle').addEventListener('click', toggleFast);
+
+document.getElementById('refreshBtn').addEventListener('click', async () => {
+  document.getElementById('refreshBtn').textContent = '↻ …';
+  await api('/api/refresh');
+  await poll();
+  document.getElementById('refreshBtn').textContent = '↻ Refresh';
+  toast('Positions refreshed', 'ok');
+});
+
+document.getElementById('logClear').addEventListener('click', () => {
+  document.getElementById('logBody').innerHTML = '';
+  seenLogs = (S.logs || []).length;
+});
+
+// ── keyboard shortcuts ────────────────────────────────────────────────────────
+document.addEventListener('keydown', e => {
+  // don't fire when typing in inputs
+  if (['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName)) return;
+  switch(e.key.toLowerCase()) {
+    case 'b': execBuy();                                     break;
+    case 's': execSell();                                    break;
+    case 't': execTrim();                                    break;
+    case 'x': execClose();                                   break;
+    case 'arrowup':   e.preventDefault(); setBase(S.base_contracts + 1); break;
+    case 'arrowdown': e.preventDefault(); setBase(S.base_contracts - 1); break;
+    case 'f': toggleFast();                                  break;
+  }
+});
+
+// ── tick size auto-detect from symbol ────────────────────────────────────────
+function detectTickParams(sym) {
+  const s = (sym || '').toUpperCase();
+  if (s.startsWith('MNQ') || s === 'NQ')  { TICK_SIZE = 0.25; TICK_USD = s.startsWith('M') ? 0.50 : 5.0; }
+  else if (s.startsWith('MES') || s === 'ES') { TICK_SIZE = 0.25; TICK_USD = s.startsWith('M') ? 1.25 : 12.50; }
+  else if (s.startsWith('MYM') || s === 'YM') { TICK_SIZE = 1.0;  TICK_USD = s.startsWith('M') ? 0.50 : 5.0;  }
+  else if (s.startsWith('M2K') || s === 'RTY'){ TICK_SIZE = 0.1;  TICK_USD = s.startsWith('M') ? 0.50 : 5.0;  }
+}
+// detect once on load and on each poll update
+const _origRender = render;
+const render = () => { detectTickParams(S.symbol); _origRender(); };
+</script>
+</body>
+</html>

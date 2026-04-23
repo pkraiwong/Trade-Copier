@@ -1,0 +1,8 @@
+.env
+*.log
+__pycache__/
+build/
+dist/
+*.spec
+*.exe
+copy_trader_config.json
